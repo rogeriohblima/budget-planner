@@ -1,0 +1,14 @@
+{
+  "name": "Planejador — Budget Planner",
+  "short_name": "Planejador",
+  "description": "Personal budget planner: expenses, credit card bills, installments, recurring bills and monthly balance.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#EEF2F0",
+  "theme_color": "#1F6B57",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
