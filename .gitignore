@@ -3,3 +3,8 @@ node_modules/
 *.log
 .env
 www/
+
+# Assinatura Android: nunca versionar
+*.jks
+*.keystore
+keystore.properties

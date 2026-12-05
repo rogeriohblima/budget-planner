@@ -34,6 +34,16 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
+      # Valida a configuração de assinatura com uma chave descartável (a de verdade fica nos secrets).
+      - name: Check release signing with a throwaway key
+        working-directory: android
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -alias test -keyalg RSA -keysize 2048 -validity 1 \
+            -storepass testpass -keypass testpass -dname "CN=test"
+          ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/test.jks" ANDROID_KEYSTORE_PASSWORD=testpass \
+          ANDROID_KEY_ALIAS=test ANDROID_KEY_PASSWORD=testpass ./gradlew assembleRelease --no-daemon
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk | head -2
+
       - uses: actions/upload-artifact@v4
         with:
           name: planejador-debug-apk

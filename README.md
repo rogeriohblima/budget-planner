@@ -45,12 +45,37 @@ The same app packaged as a native Android app with [Capacitor](https://capacitor
 | UI and business rules | `index.html` | same `index.html`, copied to `www/` |
 | Storage | `localStorage` | SQLite (`lancamentos` and `config` tables) |
 | Backup export | file download | Android share sheet (Drive, WhatsApp, Files…) |
+| Fonts | Google Fonts | bundled in the APK (works fully offline) |
+| Back button | — | closes open forms, returns to Summary, then minimizes |
 
 The storage backend is picked at startup: SQLite when running inside the native app, `localStorage` otherwise.
 
 ### Getting the APK
 
 Every push to `android` runs the **Android APK** workflow. Download `planejador-debug-apk` from the run's *Artifacts* section, copy it to the phone and install it (allow installs from unknown sources).
+
+### Signed release
+
+Releases are signed in GitHub Actions with a keystore kept in repository secrets (never committed).
+
+1. Create a keystore once and keep a backup — losing it means you can no longer update the app on Google Play:
+
+   ```bash
+   keytool -genkeypair -v -keystore planejador-release.jks -alias planejador \
+     -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w0 planejador-release.jks > keystore.b64   # macOS: base64 -i planejador-release.jks
+   ```
+
+2. In **Settings › Secrets and variables › Actions**, add:
+
+   | Secret | Value |
+   |---|---|
+   | `ANDROID_KEYSTORE_BASE64` | contents of `keystore.b64` |
+   | `ANDROID_KEYSTORE_PASSWORD` | keystore password |
+   | `ANDROID_KEY_ALIAS` | `planejador` |
+   | `ANDROID_KEY_PASSWORD` | key password |
+
+3. Push a tag (`git tag v1.0.0 && git push origin v1.0.0`) or run **Actions › Android release › Run workflow**. The release page gets a signed `.apk` (install directly) and `.aab` (upload to Google Play).
 
 ### Building locally
 

@@ -2231,6 +2231,19 @@ async function conectar() {
     st.store = conta;
   } catch (e) { console.warn("Usando armazenamento local", e); }
 }
+/* Botão voltar do Android: fecha o que estiver aberto, depois volta ao Resumo; no Resumo, minimiza o app. */
+function configurarVoltar() {
+  const App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  if (!App) return;
+  App.addListener("backButton", () => {
+    if (st.tab === "cc" && st.ccEdit) { st.ccEdit = null; renderCC(); return; }
+    if (st.tab === "ajustes" && st.fixaEdit) { st.fixaEdit = null; renderFixasAjustes(); return; }
+    if (st.tab === "lancar" && st.form && (st.form.id || st.form.prevId)) { const eraPrev = !!st.form.prevId; st.form = novoForm(); irPara(eraPrev ? "resumo" : "lista"); return; }
+    if (st.tab === "lista" && st.modoLista === "parc") { mudarModoLista("mes"); return; }
+    if (st.tab !== "resumo") { irPara("resumo"); return; }
+    App.minimizeApp();
+  });
+}
 (async function iniciar() {
   const inicial = (location.hash || "").slice(1);
   st.form = novoForm();
@@ -2239,7 +2252,7 @@ async function conectar() {
   await conectar();
   instrumentarStore(st.store);
   if (st.store.tipo === "local") st.cfg = await st.store.lerCfg();
-  if (ehNativo()) $("#a-pwa").hidden = true;
+  if (ehNativo()) { $("#a-pwa").hidden = true; configurarVoltar(); }
   st.form = novoForm(); renderForm(); renderAjustes();
   ouvirMes();
   recarregarFaturas();
