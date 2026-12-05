@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.rogeriohblima.budgetplanner",
+  "appName": "Planejador",
+  "webDir": "www",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "CapacitorSQLite": { "androidIsEncryption": false }
+  }
+}

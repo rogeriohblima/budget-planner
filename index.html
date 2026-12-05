@@ -561,10 +561,10 @@ nav.tabs button[aria-current="page"] { color: var(--accent); }
       <button class="btn btn-danger" id="a-apagar">Apagar todos os lançamentos</button>
     </div>
 
-    <div class="label section-title">Usar como app</div>
+    <div id="a-pwa"><div class="label section-title">Usar como app</div>
     <div class="card help" style="margin:0">
       No Chrome do Android, abra este link e toque em <b>⋮ › Adicionar à tela inicial</b>. O Planejador ganha um ícone e abre em tela cheia.
-    </div>
+    </div></div>
   </section>
 </div>
 
@@ -1037,6 +1037,76 @@ function criarConta(db, uid) {
       for (const l of lista) { await comRetentativa(() => col.doc(l.id).delete()); prog && prog(++n, lista.length); }
     },
   };
+}
+
+/* ===== SQLite nativo (app Android via Capacitor) =====
+   Tabelas: lancamentos (um registro por lançamento) e config (JSON da configuração).
+   Valores em centavos (INTEGER). Índice por fatura para a consulta do mês. */
+const ehNativo = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+async function criarSQLite() {
+  const SQL = window.Capacitor.Plugins.CapacitorSQLite;
+  const database = "planejador";
+  try { await SQL.createConnection({ database, version: 1, encrypted: false, mode: "no-encryption", readonly: false }); }
+  catch (e) { if (!/already exists/i.test(String(e && e.message))) throw e; }
+  await SQL.open({ database });
+  await SQL.execute({ database, transaction: true, statements: `
+    CREATE TABLE IF NOT EXISTS lancamentos (
+      id TEXT PRIMARY KEY NOT NULL,
+      natureza TEXT NOT NULL,
+      descricao TEXT NOT NULL DEFAULT '',
+      dia TEXT NOT NULL,
+      categoria TEXT NOT NULL,
+      valor INTEGER NOT NULL,
+      tipo TEXT NOT NULL,
+      fatura TEXT NOT NULL,
+      fixa_id TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_lanc_fatura ON lancamentos (fatura);
+    CREATE INDEX IF NOT EXISTS idx_lanc_dia ON lancamentos (dia);
+    CREATE TABLE IF NOT EXISTS config (chave TEXT PRIMARY KEY NOT NULL, json TEXT NOT NULL);` });
+  const query = async (statement, values = []) => ((await SQL.query({ database, statement, values })).values || []).filter(r => !("ios_columns" in r));
+  const doBanco = r => ({ id: r.id, natureza: r.natureza, descricao: r.descricao, dia: r.dia, categoria: r.categoria, valor: Number(r.valor), tipo: r.tipo, fatura: r.fatura, ...(r.fixa_id ? { fixaId: r.fixa_id } : {}) });
+  const INSERT = "INSERT OR REPLACE INTO lancamentos (id, natureza, descricao, dia, categoria, valor, tipo, fatura, fixa_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  const valores = (id, l) => [id, l.natureza, l.descricao || "", l.dia, l.categoria, l.valor, l.tipo, l.fatura, l.fixaId || null];
+  const novoId = () => "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const ouvintes = new Set();
+  const avisar = () => ouvintes.forEach(f => f());
+  return {
+    tipo: "sqlite",
+    async lerCfg() {
+      const r = await query("SELECT json FROM config WHERE chave = 'cfg'");
+      return { ...CFG_PADRAO, ...(r[0] ? JSON.parse(r[0].json) : {}) };
+    },
+    async salvarCfg(cfg) {
+      await SQL.run({ database, statement: "INSERT OR REPLACE INTO config (chave, json) VALUES ('cfg', ?)", values: [JSON.stringify(cfg)] });
+    },
+    ouvirMes(mes, cb, erro) {
+      let ativo = true;
+      const f = () => query("SELECT * FROM lancamentos WHERE fatura = ?", [mes]).then(r => { if (ativo) cb(r.map(doBanco)); }, e => erro && erro(e));
+      ouvintes.add(f); f();
+      return () => { ativo = false; ouvintes.delete(f); };
+    },
+    async todos() { return (await query("SELECT * FROM lancamentos ORDER BY dia, id")).map(doBanco); },
+    async obter(id) { const r = await query("SELECT * FROM lancamentos WHERE id = ?", [id]); return r[0] ? doBanco(r[0]) : null; },
+    async inserir(lista, prog) {
+      // em blocos de 200, cada bloco numa transação
+      for (let i = 0; i < lista.length; i += 200) {
+        const bloco = lista.slice(i, i + 200);
+        await SQL.executeSet({ database, transaction: true, set: bloco.map(l => ({ statement: INSERT, values: valores(novoId(), l) })) });
+        prog && prog(Math.min(i + 200, lista.length));
+      }
+      avisar();
+    },
+    async atualizar(id, l) { await SQL.run({ database, statement: INSERT, values: valores(id, l) }); avisar(); },
+    async excluir(id) { await SQL.run({ database, statement: "DELETE FROM lancamentos WHERE id = ?", values: [id] }); avisar(); },
+    async apagarTudo(prog) { await SQL.run({ database, statement: "DELETE FROM lancamentos", values: [] }); prog && prog(0, 0); avisar(); },
+  };
+}
+/* Exporta pelo menu de compartilhar do Android (salvar no Drive, enviar por WhatsApp etc.). */
+async function compartilharArquivoNativo(nome, conteudo) {
+  const { Filesystem, Share } = window.Capacitor.Plugins;
+  const r = await Filesystem.writeFile({ path: nome, data: conteudo, directory: "CACHE", encoding: "utf8" });
+  await Share.share({ title: nome, files: [r.uri], dialogTitle: "Salvar backup" });
 }
 
 /* ================= Estado e UI ================= */
@@ -1824,8 +1894,8 @@ function renderAjustes() {
   renderFixasAjustes();
   renderSalario();
   const pill = $("#a-status");
-  pill.className = "status-pill " + (st.store.tipo === "conta" ? "ok" : "warn");
-  pill.querySelector("span").textContent = st.store.tipo === "conta" ? "Salvo na sua conta" : "Salvo só neste navegador";
+  pill.className = "status-pill " + (st.store.tipo === "local" ? "warn" : "ok");
+  pill.querySelector("span").textContent = st.store.tipo === "conta" ? "Salvo na sua conta" : st.store.tipo === "sqlite" ? "Salvo no celular" : "Salvo só neste navegador";
 }
 async function salvarCfg(parte) {
   st.cfg = { ...st.cfg, ...parte }; renderAjustes(); if (st.form && !st.form.id) renderForm();
@@ -2036,6 +2106,9 @@ $("#a-exp").addEventListener("click", async () => {
     if (dl) {
       try { await dl.save({ filename: nome, data: csv }); msg.textContent = "✓ Arquivo salvo."; return; }
       catch (e) { if (e && e.code === "declined") { msg.textContent = ""; return; } }
+    } else if (ehNativo()) {
+      try { await compartilharArquivoNativo(nome, csv); msg.textContent = "✓ Backup pronto."; return; }
+      catch (e) { if (/cancel/i.test(String(e && e.message))) { msg.textContent = ""; return; } }
     } else if (baixarArquivo(nome, csv)) { msg.textContent = "✓ Arquivo baixado."; return; }
     $("#a-exp-txt").value = csv; $("#a-exp-box").hidden = false; msg.textContent = "";
   } catch (e) { msg.textContent = "Não foi possível ler os lançamentos. Tente de novo."; }
@@ -2142,7 +2215,12 @@ async function atualizarSugestoes() {
 
 /* ---------- início ---------- */
 async function conectar() {
-  // tenta a área privada da conta Claude; se não houver (ex.: GitHub Pages), fica no navegador
+  // app Android: banco SQLite do aparelho
+  if (ehNativo()) {
+    try { const db = await criarSQLite(); st.cfg = await db.lerCfg(); st.store = db; return; }
+    catch (e) { console.error("SQLite indisponível, usando armazenamento local", e); }
+  }
+  // artifact no claude.ai: área privada da conta; senão (ex.: GitHub Pages), fica no navegador
   try {
     if (!window.claude || !window.claude.use) return;
     const [db, user] = await Promise.all([window.claude.use("db"), window.claude.use("user")]);
@@ -2161,6 +2239,7 @@ async function conectar() {
   await conectar();
   instrumentarStore(st.store);
   if (st.store.tipo === "local") st.cfg = await st.store.lerCfg();
+  if (ehNativo()) $("#a-pwa").hidden = true;
   st.form = novoForm(); renderForm(); renderAjustes();
   ouvirMes();
   recarregarFaturas();

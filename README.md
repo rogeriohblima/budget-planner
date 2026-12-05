@@ -36,6 +36,34 @@ python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
+## Android app (branch `android`)
+
+The same app packaged as a native Android app with [Capacitor](https://capacitorjs.com/), storing data in an on-device **SQLite** database ([`@capacitor-community/sqlite`](https://github.com/capacitor-community/sqlite)) instead of the browser.
+
+| Layer | Web (GitHub Pages) | Android |
+|---|---|---|
+| UI and business rules | `index.html` | same `index.html`, copied to `www/` |
+| Storage | `localStorage` | SQLite (`lancamentos` and `config` tables) |
+| Backup export | file download | Android share sheet (Drive, WhatsApp, Files…) |
+
+The storage backend is picked at startup: SQLite when running inside the native app, `localStorage` otherwise.
+
+### Getting the APK
+
+Every push to `android` runs the **Android APK** workflow. Download `planejador-debug-apk` from the run's *Artifacts* section, copy it to the phone and install it (allow installs from unknown sources).
+
+### Building locally
+
+Requirements: Node 22, JDK 21 and Android Studio (or the Android SDK).
+
+```bash
+npm install
+npm run android   # copies the web app, syncs and opens Android Studio
+npm run apk       # or build the debug APK from the command line
+```
+
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+
 ## Install on your phone
 
 Open the live demo in Chrome (Android) or Safari (iOS) and choose **Add to Home Screen**.
